@@ -1,0 +1,103 @@
+version: "1"
+
+package:
+  id: uos.app.garden-of-coloured-lights
+  name: garden-of-coloured-lights
+  version: 1.0.9.0
+  kind: app
+  description: |
+    Garden of Coloured Lights - an abstract vertical shooter with music
+    elements. The enemies are, in fact, kind of musical: a simple background
+    tune gets mixed with the different notes played when enemies shoot.
+    Part of what stands out are its carefully crafted graphics, and every
+    level is different even though all of them share a common theme.
+
+command:
+  - /opt/apps/uos.app.garden-of-coloured-lights/files/bin/garden
+
+base: org.deepin.base/25.2.2
+
+sources:
+  - kind: archive
+    url: https://share.cicd.getdeepin.org/ziggy-pool/linyaps-apps-packaging-CI/25M8.top500-init.stage-1.sysRepo/garden-of-coloured-lights_1.0.9.orig.tar.gz
+    digest: daf8732c229a4cc04f460514bff1ba05171faada9e19575c72a50a914f2352e3
+    name: garden-1.0.9
+  - kind: archive
+    url: https://share.cicd.getdeepin.org/ziggy-pool/linyaps-apps-packaging-CI/25M8.top500-init.stage-1.sysRepo/garden-of-coloured-lights_1.0.9-2.debian.tar.xz
+    digest: bf9c48f8ad2c4ccc0f0949412844cd4fef1d781bf276c3aab89b03aa27015256
+    name: debian
+
+build: |
+  set -e
+
+  # The orig tarball has a top-level "garden-1.0.9" dir; ll-builder may stage
+  # it either flat or nested under the source name dir. Locate the real root
+  # (the dir containing configure + src/).
+  SRC=/project/linglong/sources/garden-1.0.9
+  for cand in "$SRC" "$SRC/garden-1.0.9"; do
+    if [ -f "$cand/configure" ] && [ -d "$cand/src" ]; then
+      SRC="$cand"
+      break
+    fi
+  done
+  cd "$SRC"
+
+  # Source name "debian" nests the debian dir; handle both layouts.
+  DEB=/project/linglong/sources/debian
+  if [ -f "$DEB/patches/series" ]; then
+    DEBDIR="$DEB"
+  else
+    DEBDIR="$DEB/debian"
+  fi
+
+  # Apply the upstream packaging patches (desktop tweaks + default windowed mode)
+  if [ -f "$DEBDIR/patches/series" ]; then
+    for p in $(cat "$DEBDIR/patches/series"); do
+      patch -p1 -N -r /dev/null < "$DEBDIR/patches/$p" || true
+    done
+  fi
+
+  # Make all autotools-generated files newer than their sources so the
+  # maintainer rules do not try to re-run missing versioned tools
+  # (automake-1.14 / aclocal-1.14 / autoconf).
+  touch aclocal.m4 configure config.h.in Makefile.in
+  touch src/Makefile.in data/Makefile.in resources/Makefile.in docs/garden.doxyfile.in
+
+  ./configure --prefix=${PREFIX} CFLAGS="-O2 -std=gnu89 -fcommon"
+
+  make -j$(nproc)
+  make install
+
+  # Install the scalable SVG icon (skipped upstream because update-desktop-database
+  # is absent, so HAVE_FREEDESKTOP is not set).
+  install -d ${PREFIX}/share/icons/hicolor/scalable/apps
+  install -m 644 resources/garden.svg ${PREFIX}/share/icons/hicolor/scalable/apps/garden.svg
+
+  # Sandbox-aware desktop entry (Exec/Icon use runtime absolute paths)
+  APP_PREFIX=/opt/apps/uos.app.garden-of-coloured-lights/files
+  install -d ${PREFIX}/share/applications
+  printf '%s\n' \
+    "[Desktop Entry]" \
+    "Name=Garden of Coloured Lights" \
+    "Comment=Abstract vertical shooter with music elements" \
+    "Exec=${APP_PREFIX}/bin/garden" \
+    "Icon=${APP_PREFIX}/share/icons/hicolor/scalable/apps/garden.svg" \
+    "Terminal=false" \
+    "Type=Application" \
+    "Categories=Game;LogicGame;ArcadeGame;" > ${PREFIX}/share/applications/uos.app.garden-of-coloured-lights.desktop
+
+buildext:
+  apt:
+    build_depends:
+      - build-essential
+      - pkg-config
+      - liballegro4-dev
+    depends:
+      - liballegro4.4
+      - libasound2
+      - libx11-6
+      - libxcursor1
+      - libxext6
+      - libxpm4
+      - libxxf86dga1
+      - libxxf86vm1
